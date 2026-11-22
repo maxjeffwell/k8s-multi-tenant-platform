@@ -17,7 +17,7 @@ class PrometheusService {
     const config = deps.config || {};
     // Prometheus service URL - can be configured via environment variable
     // Default to NodePort for external access (outside cluster)
-    this.prometheusUrl = config.prometheusUrl || process.env.PROMETHEUS_URL || 'http://192.168.50.119:30090';
+    this.prometheusUrl = config.prometheusUrl || process.env.PROMETHEUS_URL || 'http://localhost:9090';
     this.baseUrl = `${this.prometheusUrl}/api/v1`;
     this.httpClient = deps.httpClient || axios;
     this.log = deps.logger || defaultLog;

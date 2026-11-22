@@ -32,8 +32,9 @@ ChartJS.register(
 );
 
 function Analytics() {
-  const grafanaUrl = import.meta.env.VITE_GRAFANA_URL || 'http://192.168.50.119:30300';
-  const prometheusUrl = import.meta.env.VITE_PROMETHEUS_URL || 'http://192.168.50.119:30090';
+  // Public Grafana (behind its own login). Never link to a raw metrics
+  // backend from the browser: those have no authentication of their own.
+  const grafanaUrl = import.meta.env.VITE_GRAFANA_URL || 'https://grafana.el-jefe.me';
   const [selectedView, setSelectedView] = useState('platform');
   const [selectedTenant, setSelectedTenant] = useState(null);
   const [tenants, setTenants] = useState([]);
@@ -42,7 +43,7 @@ function Analytics() {
 
   // Dashboard URLs
   const dashboardUrl = `${grafanaUrl}/d/multi-tenant-overview/multi-tenant-platform-overview?orgId=1&refresh=30s&kiosk=tv`;
-  const exploreUrl = prometheusUrl;
+  const exploreUrl = `${grafanaUrl}/explore`;
 
   const fetchData = useCallback(async () => {
     try {

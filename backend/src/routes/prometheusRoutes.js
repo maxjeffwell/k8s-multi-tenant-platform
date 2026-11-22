@@ -5,7 +5,7 @@ import { createLogger } from '../utils/logger.js';
 const log = createLogger('prometheus-routes');
 
 const router = express.Router();
-const PROMETHEUS_URL = process.env.PROMETHEUS_URL || 'http://192.168.50.119:30090';
+const PROMETHEUS_URL = process.env.PROMETHEUS_URL || 'http://localhost:9090';
 
 // Proxy GET requests to Prometheus API
 router.get('/query', async (req, res) => {

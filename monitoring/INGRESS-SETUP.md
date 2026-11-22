@@ -7,17 +7,17 @@ Automatic ingress creation has been implemented for the multi-tenant platform. E
 When you deploy an application to a tenant, the system automatically creates:
 
 1. **Client Ingress** - For the frontend application
-   - URL Pattern: `http://[tenant-name].192.168.50.119.nip.io`
-   - Example: `http://test-school.192.168.50.119.nip.io`
+   - URL Pattern: `http://[tenant-name].<NODE_IP>.nip.io`
+   - Example: `http://test-school.<NODE_IP>.nip.io`
 
 2. **Server Ingress** - For the GraphQL API
-   - URL Pattern: `http://[tenant-name]-api.192.168.50.119.nip.io`
-   - Example: `http://test-school-api.192.168.50.119.nip.io`
+   - URL Pattern: `http://[tenant-name]-api.<NODE_IP>.nip.io`
+   - Example: `http://test-school-api.<NODE_IP>.nip.io`
 
 ## nip.io DNS
 
 We're using **nip.io** for automatic DNS resolution. This is a free wildcard DNS service that:
-- Resolves `*.192.168.50.119.nip.io` to `192.168.50.119`
+- Resolves `*.<NODE_IP>.nip.io` to `<NODE_IP>`
 - Works without any DNS configuration
 - Perfect for local development and testing
 
@@ -26,7 +26,7 @@ We're using **nip.io** for automatic DNS resolution. This is a free wildcard DNS
 The ingress domain is configured in `/backend/.env`:
 
 ```env
-INGRESS_DOMAIN=192.168.50.119.nip.io
+INGRESS_DOMAIN=<NODE_IP>.nip.io
 INGRESS_CLASS=nginx
 ```
 
@@ -82,15 +82,15 @@ The tenant details will now include ingress information:
     {
       "name": "my-school-client-ingress",
       "type": "client",
-      "host": "my-school.192.168.50.119.nip.io",
-      "url": "http://my-school.192.168.50.119.nip.io",
+      "host": "my-school.<NODE_IP>.nip.io",
+      "url": "http://my-school.<NODE_IP>.nip.io",
       "createdAt": "2025-11-21T..."
     },
     {
       "name": "my-school-server-ingress",
       "type": "server",
-      "host": "my-school-api.192.168.50.119.nip.io",
-      "url": "http://my-school-api.192.168.50.119.nip.io",
+      "host": "my-school-api.<NODE_IP>.nip.io",
+      "url": "http://my-school-api.<NODE_IP>.nip.io",
       "createdAt": "2025-11-21T..."
     }
   ]
@@ -119,17 +119,17 @@ kubectl describe ingress my-school-client-ingress -n my-school
 
 ```bash
 # Test client URL
-curl http://my-school.192.168.50.119.nip.io
+curl http://my-school.<NODE_IP>.nip.io
 
 # Test server URL
-curl http://my-school-api.192.168.50.119.nip.io
+curl http://my-school-api.<NODE_IP>.nip.io
 ```
 
 ### Verify in Browser
 
 Open the tenant URLs in your browser:
-- Frontend: `http://[tenant-name].192.168.50.119.nip.io`
-- API: `http://[tenant-name]-api.192.168.50.119.nip.io`
+- Frontend: `http://[tenant-name].<NODE_IP>.nip.io`
+- API: `http://[tenant-name]-api.<NODE_IP>.nip.io`
 
 ## Ingress Controller
 
@@ -252,7 +252,7 @@ kubectl describe ingress <ingress-name> -n <tenant-name>
 
 **Test nip.io resolution:**
 ```bash
-nslookup test.192.168.50.119.nip.io
+nslookup test.<NODE_IP>.nip.io
 ```
 
 **Should return:**
@@ -261,8 +261,8 @@ Server:		8.8.8.8
 Address:	8.8.8.8#53
 
 Non-authoritative answer:
-Name:	test.192.168.50.119.nip.io
-Address: 192.168.50.119
+Name:	test.<NODE_IP>.nip.io
+Address: <NODE_IP>
 ```
 
 ### 502 Bad Gateway
@@ -311,8 +311,8 @@ Response includes:
     {
       "name": "tenant-client-ingress",
       "type": "client",
-      "host": "tenant.192.168.50.119.nip.io",
-      "url": "http://tenant.192.168.50.119.nip.io",
+      "host": "tenant.<NODE_IP>.nip.io",
+      "url": "http://tenant.<NODE_IP>.nip.io",
       "createdAt": "2025-11-21T..."
     }
   ]

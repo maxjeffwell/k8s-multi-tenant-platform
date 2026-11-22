@@ -2,7 +2,8 @@
 
 # Script to check available metrics for tenants in Prometheus
 
-PROMETHEUS_URL="http://192.168.50.119:30090"
+NODE_IP="${NODE_IP:-localhost}"
+PROMETHEUS_URL="${PROMETHEUS_URL:-http://${NODE_IP}:30090}"
 
 echo "Checking available tenant metrics in Prometheus..."
 echo "=================================================="
@@ -71,11 +72,11 @@ fi
 echo ""
 echo "4. Grafana Access:"
 echo "------------------"
-echo "  URL: http://192.168.50.119:30300"
+echo "  URL: http://${NODE_IP}:30300"
 echo "  Username: admin"
 echo "  Password: hmUFxoqh4QlU1uyoXj4MBRwYNRuEswutCkr1Y6sc"
 echo ""
-echo "  Dashboard: http://192.168.50.119:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview"
+echo "  Dashboard: http://${NODE_IP}:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview"
 echo ""
 
 echo "5. Quick Test Queries:"

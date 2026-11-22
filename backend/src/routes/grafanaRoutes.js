@@ -11,7 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
-const GRAFANA_URL = process.env.GRAFANA_URL || 'http://192.168.50.119:30300';
+const GRAFANA_URL = process.env.GRAFANA_URL || 'http://localhost:3000';
 const GRAFANA_API_KEY = process.env.GRAFANA_API_KEY || '';
 
 // Get the service topology dashboard JSON

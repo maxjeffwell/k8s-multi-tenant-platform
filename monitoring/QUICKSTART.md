@@ -13,15 +13,15 @@ Your Kubernetes cluster has a complete monitoring stack pre-installed:
 ## Access Your Monitoring Tools
 
 ### Grafana Dashboard
-**URL:** http://192.168.50.119:30300
+**URL:** http://<NODE_IP>:30300
 **Username:** `admin`
 **Password:** `hmUFxoqh4QlU1uyoXj4MBRwYNRuEswutCkr1Y6sc`
 
 **Direct Dashboard Link:**
-http://192.168.50.119:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview
+http://<NODE_IP>:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview
 
 ### Prometheus Query UI
-**URL:** http://192.168.50.119:30090
+**URL:** http://<NODE_IP>:30090
 
 ---
 
@@ -29,7 +29,7 @@ http://192.168.50.119:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-
 
 ### 1. Access Grafana
 
-Open your browser and go to: http://192.168.50.119:30300
+Open your browser and go to: http://<NODE_IP>:30300
 
 Log in with:
 - Username: `admin`
@@ -40,7 +40,7 @@ Log in with:
 The dashboard has been automatically imported and is ready to use!
 
 **Option A - Direct Link:**
-http://192.168.50.119:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview
+http://<NODE_IP>:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview
 
 **Option B - Navigate in UI:**
 1. Click the **☰** menu (top-left)
@@ -133,7 +133,7 @@ kube_pod_container_status_restarts_total{namespace="your-tenant-name"}
 
 Before creating dashboards, test queries in Prometheus:
 
-1. Open http://192.168.50.119:30090
+1. Open http://<NODE_IP>:30090
 2. Click **Graph** at the top
 3. Enter a query in the expression box
 4. Click **Execute**
@@ -249,7 +249,7 @@ kubectl get secret -n monitoring prometheus-grafana \
 ### Metrics Not Updating
 
 **Check Prometheus is scraping:**
-1. Go to http://192.168.50.119:30090/targets
+1. Go to http://<NODE_IP>:30090/targets
 2. Verify all targets show **UP** status
 3. Look for targets with your namespace
 
