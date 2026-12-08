@@ -29,7 +29,7 @@ spec:
       serviceAccountName: platform-backend-sa
       containers:
       - name: backend
-        image: maxjeffwell/tenantflow-backend:20261122-033226-f7d8646
+        image: maxjeffwell/tenantflow-backend:20261208-003120-01b844d
         imagePullPolicy: Always
         ports:
         - containerPort: 3000

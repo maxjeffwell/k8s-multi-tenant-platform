@@ -27,7 +27,7 @@ spec:
         effect: PreferNoSchedule
       containers:
       - name: frontend
-        image: maxjeffwell/tenantflow-frontend:20261122-033226-f7d8646
+        image: maxjeffwell/tenantflow-frontend:20261208-003120-01b844d
         imagePullPolicy: Always
         ports:
         - containerPort: 8080
