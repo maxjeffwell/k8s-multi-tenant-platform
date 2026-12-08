@@ -2049,7 +2049,10 @@ ${proxyLocationBlock}
           { name: 'password_encryption', value: 'md5', vartype: 'enum' },
           { name: 'restart_after_crash', value: 'off', vartype: 'bool' },
           { name: 'synchronous_standby_names', value: 'walproposer', vartype: 'string' },
-          { name: 'shared_preload_libraries', value: 'neon', vartype: 'string' },
+          // pg_stat_statements ships in neon-custom from pg14-1.1.0 on, and the
+          // template branch has the extension created; keep it preloaded so
+          // the view works in every tenant branch.
+          { name: 'shared_preload_libraries', value: 'neon,pg_stat_statements', vartype: 'string' },
           // Empty unix_socket_directories — only TCP via the K8s Service is
           // used; the default `/tmp` socket-lock-file path fails in this
           // image, and we don't need local sockets anyway.
@@ -2164,7 +2167,9 @@ ${proxyLocationBlock}
               // Same image as the template compute (tenantflow-neon): stock
               // perconalab/neon lacks pgvector, which the template's
               // bookmarked database needs (vector column + HNSW index).
-              image: 'maxjeffwell/neon-custom:pg14-1.0.0',
+              // Keep this tag in step with the KubeBlocks ComponentVersion
+              // neon-compute release the template cluster runs.
+              image: 'maxjeffwell/neon-custom:pg14-1.1.0',
               command: ['bash', '-c'],
               args: [[
                 'set -ex',
