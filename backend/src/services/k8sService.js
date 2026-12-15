@@ -818,8 +818,14 @@ class K8sService {
           // We'll use database index based on tenant, but also set a key prefix
           databaseName = tenantDbName || 'redis';
           if (namespace) {
+            // 2026-12-15: every tenant key/channel lives under "tenant:". All tenants share ONE
+            // restricted ACL user (tenant:* keys and channels only), so a tenant cannot reach
+            // the platform's own apps' data. LIMITATION: tenants are NOT isolated from each
+            // other (any tenant can address tenant:<other-ns>:*). Per-tenant isolation needs a
+            // per-tenant ACL user pinned to ~tenant:<ns>:* / &tenant:<ns>:* (namespace is a
+            // validated k8s name, so it cannot contain glob characters).
             extraData = {
-              'REDIS_KEY_PREFIX': `${namespace}:`
+              'REDIS_KEY_PREFIX': `tenant:${namespace}:`
             };
           }
           break;
@@ -1529,7 +1535,24 @@ class K8sService {
       ...extraData
     };
 
-    if (isPostgres) {
+    const isRedis = connectionString && (
+      connectionString.startsWith('redis://') ||
+      connectionString.startsWith('rediss://')
+    );
+
+    if (isRedis) {
+      // Redis env vars (ioredis/node-redis conventions). Previously redis-local fell into
+      // the MongoDB branch and the app never received REDIS_URL.
+      let redisUser = username || '';
+      try {
+        redisUser = redisUser || decodeURIComponent(new URL(connectionString).username || '');
+      } catch (e) {
+        // keep the explicit username (or none)
+      }
+      stringData['REDIS_URL'] = connectionString;
+      stringData['REDIS_USER'] = redisUser;
+      stringData['REDIS_PASSWORD'] = password;
+    } else if (isPostgres) {
       // PostgreSQL specific env vars
       stringData['POSTGRES_URL'] = connectionString;
       stringData['PG_CONNECTION_STRING'] = connectionString;
