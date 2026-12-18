@@ -34,21 +34,24 @@ TenantFlow has been updated with multi-database support. Users can now choose fr
 
 ## Deployment Steps
 
+> 2026-12-18: these steps were written for a VPS that has since been retired, so its address is
+> shown as `<VPS_IP>`. They have not been re-validated against the current cluster.
+
 ### Option 1: Using the Deployment Script (Recommended)
 
 1. Transfer the backend image to the VPS:
    ```bash
-   scp /tmp/tenantflow-backend.tar root@86.48.29.183:/tmp/
+   scp /tmp/tenantflow-backend.tar root@<VPS_IP>:/tmp/
    ```
 
 2. Transfer the deployment files to the VPS:
    ```bash
-   scp k8s-db-secrets.yaml k8s-deployment.yaml deploy-to-vps.sh root@86.48.29.183:~/
+   scp k8s-db-secrets.yaml k8s-deployment.yaml deploy-to-vps.sh root@<VPS_IP>:~/
    ```
 
 3. SSH to the VPS and run the deployment script:
    ```bash
-   ssh root@86.48.29.183
+   ssh root@<VPS_IP>
    cd ~
    ./deploy-to-vps.sh
    ```
@@ -57,12 +60,12 @@ TenantFlow has been updated with multi-database support. Users can now choose fr
 
 1. Transfer files to VPS:
    ```bash
-   scp /tmp/tenantflow-backend.tar k8s-db-secrets.yaml k8s-deployment.yaml root@86.48.29.183:~/
+   scp /tmp/tenantflow-backend.tar k8s-db-secrets.yaml k8s-deployment.yaml root@<VPS_IP>:~/
    ```
 
 2. SSH to VPS:
    ```bash
-   ssh root@86.48.29.183
+   ssh root@<VPS_IP>
    ```
 
 3. Apply database secrets:
@@ -204,7 +207,7 @@ kubectl describe ingress tenantflow-ingress -n default
 - All credentials are stored in Kubernetes secrets
 - Secrets are base64 encoded (not encrypted)
 - For production, consider using external secret management (e.g., Sealed Secrets, External Secrets Operator)
-- MongoDB Atlas IP access list should include VPS IP: `86.48.29.183`
+- MongoDB Atlas IP access list should include VPS IP: `<VPS_IP>`
 
 ## Next Steps
 
