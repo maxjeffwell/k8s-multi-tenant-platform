@@ -99,6 +99,13 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: neon }
       ports:
         - { port: 9898, protocol: TCP }
+    # MongoDB clusters of the Mongo-backed apps: the backend creates and drops
+    # each tenant's database user and seeds its demo data.
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: percona-mongodb }
+      ports:
+        - { port: 27017, protocol: TCP }
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

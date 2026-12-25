@@ -293,7 +293,12 @@ class TenantController {
         if (databaseKey && databaseKey.startsWith('mongodb-')) {
           try {
             log.info({ tenantName, databaseKey }, 'Seeding demo data into tenant database');
-            const connectionString = seedService.getTenantConnectionString(databaseKey, tenantName);
+            // Seed through the tenant's own connection (its own user and database),
+            // as stored in the tenant's database Secret.
+            const dbSecret = await k8sService.getSecret(tenantName, `${tenantName}-db-secret`);
+            const connectionString = dbSecret?.data?.MONGODB_URI
+              ? Buffer.from(dbSecret.data.MONGODB_URI, 'base64').toString('utf-8')
+              : null;
             if (connectionString) {
               const seedResult = await seedService.seedMongoDatabase(connectionString, {
                 demoUsers: [
@@ -392,6 +397,11 @@ class TenantController {
         // won't touch them. Without this, a failed create leaves orphan
         // compute pods + tenant-map entries that block future creates with
         // the same name.
+        try {
+          await k8sService.dropTenantMongoData(tenantName);
+        } catch (e) {
+          log.warn({ err: e, tenantName }, 'Rollback: dropping tenant MongoDB user/database failed (continuing)');
+        }
         if (neonService.isConfigured()) {
           try {
             await k8sService.tearDownNeonCompute({ computeName: `compute-${tenantName}` });
@@ -622,7 +632,15 @@ class TenantController {
 
       log.info({ tenantName }, 'Deleting tenant');
 
-      // Note: Using local MongoDB pods - no external database user cleanup needed
+      // MongoDB-backed tenants: drop the tenant's database user and database.
+      // Needs the namespace label, so it runs before the namespace is deleted.
+      try {
+        if (await k8sService.dropTenantMongoData(tenantName)) {
+          log.info({ tenantName }, 'Dropped tenant MongoDB user and database');
+        }
+      } catch (mongoError) {
+        log.warn({ err: mongoError, tenantName }, 'Failed to drop tenant MongoDB user/database (continuing)');
+      }
 
       // Delete ingresses for the tenant
       try {

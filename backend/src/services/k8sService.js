@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { k8sApi, k8sAppsApi, k8sNetworkingApi, k8sCustomObjectsApi, k8sRbacApi } from '../config/k8s.js';
+import mongoTenantService from './mongoTenantService.js';
 import * as k8s from '@kubernetes/client-node';
 import { createLogger } from '../utils/logger.js';
 import neonService from './neonService.js';
@@ -129,6 +130,29 @@ async function executeK8sCall(apiFn, resourceType = 'resource', options = {}) {
     }
     throw new Error(`Failed to ${options.operation || 'access'} ${resourceType}: ${error.message}`);
   }
+}
+
+// MongoDB for the Mongo-backed apps is run by the Percona operator in its own
+// namespace (it used to be plain pods in `default`). One cluster per app, named
+// like the database key.
+const MONGODB_NAMESPACE = process.env.MONGODB_NAMESPACE || 'percona-mongodb';
+
+// database key -> key prefix in the shared credentials Secret
+const MONGODB_SECRET_PREFIX = {
+  'mongodb-educationelly': 'MONGODB_EDUCATIONELLY',
+  'mongodb-educationelly-graphql': 'MONGODB_EDUCATIONELLY_GRAPHQL',
+  'mongodb-intervalai': 'MONGODB_INTERVALAI'
+};
+
+// tenant app type (namespace label tenant-app-type) -> MongoDB database key
+const MONGODB_KEY_BY_APP_TYPE = {
+  'educationelly': 'mongodb-educationelly',
+  'educationelly-graphql': 'mongodb-educationelly-graphql',
+  'intervalai': 'mongodb-intervalai'
+};
+
+function tenantDatabaseName(namespace) {
+  return `tenant_${namespace.replace(/-/g, '_')}`;
 }
 
 class K8sService {
@@ -364,13 +388,13 @@ class K8sService {
 
         switch (options.databaseKey) {
           case 'mongodb-educationelly':
-            labelSelector = 'app=mongodb-educationelly';
+            labelSelector = 'app.kubernetes.io/instance=mongodb-educationelly,app.kubernetes.io/component=mongod';
             break;
           case 'mongodb-educationelly-graphql':
-            labelSelector = 'app=mongodb-educationelly-graphql';
+            labelSelector = 'app.kubernetes.io/instance=mongodb-educationelly-graphql,app.kubernetes.io/component=mongod';
             break;
           case 'mongodb-intervalai':
-            labelSelector = 'app=mongodb-intervalai';
+            labelSelector = 'app.kubernetes.io/instance=mongodb-intervalai,app.kubernetes.io/component=mongod';
             break;
           case 'postgres-codetalk':
           case 'postgres-neon':
@@ -389,7 +413,7 @@ class K8sService {
         }
 
         if (!skipCheck && labelSelector) {
-          const podsResponse = await this.coreApi.listNamespacedPod({ namespace: 'default', labelSelector });
+          const podsResponse = await this.coreApi.listNamespacedPod({ namespace: MONGODB_NAMESPACE, labelSelector });
           const pods = extractBody(podsResponse)?.items || [];
           const runningPods = pods.filter(p => p.status?.phase === 'Running');
 
@@ -625,6 +649,11 @@ class K8sService {
               { protocol: 'TCP', port: 8002 },   // Shared AI Gateway
               { protocol: 'TCP', port: 4000 }    // LiteLLM
             ]
+          },
+          // MongoDB for the Mongo-backed apps (Percona clusters in their own namespace)
+          {
+            to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': MONGODB_NAMESPACE } } }],
+            ports: [{ protocol: 'TCP', port: 27017 }]
           },
           // Tenant Neon branch compute (ns neon, :55432)
           {
@@ -961,6 +990,19 @@ class K8sService {
         );
       }
 
+      // MongoDB: the shared Secret holds the cluster's ADMIN credentials. A tenant
+      // never receives those. It gets its own user, limited to its own database.
+      if (tenantDbName && MONGODB_SECRET_PREFIX[databaseKey]) {
+        const tenantUser = await mongoTenantService.ensureTenantUser(connectionString, databaseName);
+        return {
+          connectionString: tenantUser.connectionString,
+          username: tenantUser.username,
+          password: tenantUser.password,
+          databaseName: databaseName,
+          extraData: extraData
+        };
+      }
+
       return {
         connectionString: connectionString,
         username: decode(data[`${prefix}_USERNAME`]),
@@ -971,6 +1013,36 @@ class K8sService {
     } catch (error) {
       throw new Error(`Failed to retrieve shared credentials: ${error.message}`);
     }
+  }
+
+  /**
+   * Drop a tenant's MongoDB user and database, if its app type has one.
+   * The app type comes from the namespace label, so call this BEFORE the
+   * namespace is deleted. Returns false when there was nothing to drop.
+   */
+  async dropTenantMongoData(tenantName) {
+    const validatedName = validateResourceName(tenantName, 'namespace');
+    let appType = null;
+    try {
+      const ns = extractBody(await this.coreApi.readNamespace({ name: validatedName }));
+      appType = ns?.metadata?.labels?.['tenant-app-type'] || null;
+    } catch (error) {
+      if (isNotFoundError(error)) return false;
+      throw error;
+    }
+    const databaseKey = MONGODB_KEY_BY_APP_TYPE[appType];
+    if (!databaseKey) return false;
+
+    const secret = await this.getSecret('default', 'production-db-credentials');
+    const encoded = secret?.data?.[`${MONGODB_SECRET_PREFIX[databaseKey]}_CONNECTION_STRING`];
+    if (!encoded) {
+      throw new Error(`No admin connection string for ${databaseKey} in the shared credentials Secret`);
+    }
+    const dbName = tenantDatabaseName(validatedName);
+    const adminConnectionString = Buffer.from(encoded, 'base64').toString('utf-8')
+      .replace(/\/([^/?]+)(\?|$)/, `/${dbName}$2`);
+    await mongoTenantService.dropTenant(adminConnectionString, dbName);
+    return true;
   }
 
   // Deploy generic application to a namespace
