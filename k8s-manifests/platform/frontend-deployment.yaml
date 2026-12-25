@@ -21,6 +21,16 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+      - name: scratch-0
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: scratch-1
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: scratch-2
+        emptyDir:
+          sizeLimit: 64Mi
       # Static frontend runs on the edge node next to Traefik
       nodeSelector:
         role: edge
@@ -33,6 +43,16 @@ spec:
       - name: frontend
         securityContext:
           allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 101
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - name: scratch-0
+          mountPath: /var/cache/nginx
+        - name: scratch-1
+          mountPath: /run
+        - name: scratch-2
+          mountPath: /tmp
         image: maxjeffwell/tenantflow-frontend:20261215-202946-ebf1683
         imagePullPolicy: Always
         ports:
