@@ -19,6 +19,7 @@ const k8sApi = kc.makeApiClient(k8s.CoreV1Api);
 const k8sAppsApi = kc.makeApiClient(k8s.AppsV1Api);
 const k8sNetworkingApi = kc.makeApiClient(k8s.NetworkingV1Api);
 const k8sCustomObjectsApi = kc.makeApiClient(k8s.CustomObjectsApi);
+const k8sRbacApi = kc.makeApiClient(k8s.RbacAuthorizationV1Api);
 
 export {
   kc,
@@ -26,5 +27,6 @@ export {
   k8sAppsApi,
   k8sNetworkingApi,
   k8sCustomObjectsApi,
+  k8sRbacApi,
   k8sConfigLoaded
 };

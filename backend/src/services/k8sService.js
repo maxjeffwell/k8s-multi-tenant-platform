@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { k8sApi, k8sAppsApi, k8sNetworkingApi, k8sCustomObjectsApi } from '../config/k8s.js';
+import { k8sApi, k8sAppsApi, k8sNetworkingApi, k8sCustomObjectsApi, k8sRbacApi } from '../config/k8s.js';
 import * as k8s from '@kubernetes/client-node';
 import { createLogger } from '../utils/logger.js';
 import neonService from './neonService.js';
@@ -54,6 +54,12 @@ function isNotFoundError(error) {
   const statusCode = error?.response?.statusCode || error?.statusCode || error?.code;
   return statusCode === 404 ||
     (error?.message && error.message.toLowerCase().includes('not found'));
+}
+
+// Helper to check if error is "forbidden" (RBAC)
+function isForbiddenError(error) {
+  const statusCode = error?.response?.statusCode || error?.statusCode || error?.code;
+  return statusCode === 403;
 }
 
 // Helper to check if error is "already exists"
@@ -140,7 +146,63 @@ class K8sService {
     this.appsApi = deps.appsApi || k8sAppsApi;
     this.networkingApi = deps.networkingApi || k8sNetworkingApi;
     this.customObjectsApi = deps.customObjectsApi || k8sCustomObjectsApi;
+    this.rbacApi = deps.rbacApi || k8sRbacApi;
     this.log = deps.logger || defaultLog;
+  }
+
+  /**
+   * Give this backend its working rights INSIDE a tenant namespace.
+   *
+   * The backend's cluster-wide role covers only namespaces themselves and
+   * read-only views. Everything it creates for a tenant (Secrets, Deployments,
+   * Ingresses, ...) is allowed by a RoleBinding, in that tenant's namespace, to
+   * the tenantflow-tenant-admin ClusterRole. The backend may bind that one role
+   * and no other, and an admission policy only lets it do so in namespaces it
+   * created (label app.kubernetes.io/managed-by=multi-tenant-platform).
+   *
+   * Idempotent. Must run right after the namespace exists and before any other
+   * object is created in it.
+   */
+  async ensureTenantAccess(namespace) {
+    const validatedNamespace = validateResourceName(namespace, 'namespace');
+    const roleName = process.env.TENANT_ADMIN_CLUSTER_ROLE || 'tenantflow-tenant-admin';
+    const saName = process.env.BACKEND_SERVICE_ACCOUNT || 'platform-backend-sa';
+    const saNamespace = process.env.BACKEND_NAMESPACE || 'multi-tenant-platform';
+
+    const body = {
+      metadata: {
+        name: 'tenantflow-backend',
+        namespace: validatedNamespace,
+        labels: { 'app.kubernetes.io/managed-by': 'multi-tenant-platform' }
+      },
+      roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: roleName },
+      subjects: [{ kind: 'ServiceAccount', name: saName, namespace: saNamespace }]
+    };
+
+    try {
+      await this.rbacApi.createNamespacedRoleBinding({ namespace: validatedNamespace, body });
+      this.log.info({ namespace: validatedNamespace, roleName }, 'Bound tenant-admin role in tenant namespace');
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) {
+        throw error;
+      }
+    }
+
+    // A new RoleBinding reaches the API server's authorizer within moments, not
+    // instantly. Wait until a namespaced call is allowed, so the next step does
+    // not fail with a 403 that would look like a missing permission.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        await this.coreApi.listNamespacedResourceQuota({ namespace: validatedNamespace, limit: 1 });
+        return;
+      } catch (error) {
+        if (!isForbiddenError(error)) {
+          return; // any other error is not about access; let the caller's own calls report it
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
+    throw new Error(`No access to namespace ${validatedNamespace} 10 s after binding ${roleName}`);
   }
 
   // Create a new namespace for a tenant
@@ -178,6 +240,10 @@ class K8sService {
           throw error;
         }
       }
+
+      // Working rights inside the new namespace (see ensureTenantAccess). Before
+      // anything else is created there.
+      await this.ensureTenantAccess(validatedName);
 
       // Create resource quota if specified
       if (resourceQuota.cpu || resourceQuota.memory) {
