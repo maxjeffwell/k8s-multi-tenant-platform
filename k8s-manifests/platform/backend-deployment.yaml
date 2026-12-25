@@ -17,6 +17,9 @@ spec:
         app: platform-backend
         component: api
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # 2026-10-07: soft spread of the 2 replicas across nodes (ScheduleAnyway:
       # prefers different hostnames, never blocks scheduling, pins nothing).
       topologySpreadConstraints:
@@ -29,6 +32,8 @@ spec:
       serviceAccountName: platform-backend-sa
       containers:
       - name: backend
+        securityContext:
+          allowPrivilegeEscalation: false
         image: maxjeffwell/tenantflow-backend:20261215-202946-ebf1683
         imagePullPolicy: Always
         ports:
