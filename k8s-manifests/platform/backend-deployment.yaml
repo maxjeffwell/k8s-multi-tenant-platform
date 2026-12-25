@@ -44,7 +44,7 @@ spec:
         volumeMounts:
         - name: scratch-0
           mountPath: /tmp
-        image: maxjeffwell/tenantflow-backend:20261225-111214-0d51cc6
+        image: maxjeffwell/tenantflow-backend:20261225-112145-48026ec
         imagePullPolicy: Always
         ports:
         - containerPort: 3000
