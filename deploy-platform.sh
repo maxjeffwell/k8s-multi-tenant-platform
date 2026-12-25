@@ -14,6 +14,8 @@ kubectl apply -f k8s-manifests/platform/namespace.yaml
 
 # Create RBAC resources
 echo "Creating service account and RBAC..."
+# Admission policies first: they guard the rights granted by serviceaccount.yaml.
+kubectl apply -f k8s-manifests/platform/admission-policy.yaml
 kubectl apply -f k8s-manifests/platform/serviceaccount.yaml
 
 # Deploy backend

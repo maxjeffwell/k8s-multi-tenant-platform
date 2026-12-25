@@ -11,11 +11,19 @@
 #     only namespaces that carry it
 # The backend has no update/patch right on namespaces, so it cannot add the
 # label to a namespace it did not create.
-# Both policies apply to that one service account and nobody else.
+#   - the Deployments it creates (tenant apps, Neon computes) may not use the
+#     host: no host network/PID/IPC, no hostPath volumes, no privileged
+#     containers, no added capabilities except NET_BIND_SERVICE. Deployments
+#     are the only way it can start pods: tenantflow-tenant-admin does not
+#     grant create on Pods or ReplicaSets.
+# All policies apply to that one service account and nobody else. They carry
+# sync-wave -1 so Argo CD applies them before the RBAC they guard.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   name: tenantflow-backend-rolebindings
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -37,11 +45,19 @@ spec:
         request.operation == 'DELETE' ||
         (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'tenantflow-tenant-admin')
       message: "the TenantFlow backend may bind only the tenantflow-tenant-admin ClusterRole"
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (has(object.subjects) && object.subjects.size() == 1 &&
+        object.subjects.all(s, s.kind == 'ServiceAccount' && s.name == 'platform-backend-sa' &&
+        has(s.namespace) && s.namespace == 'multi-tenant-platform'))
+      message: "the TenantFlow backend may bind tenantflow-tenant-admin only to itself"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
   name: tenantflow-backend-rolebindings
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: tenantflow-backend-rolebindings
   validationActions: ["Deny"]
@@ -50,6 +66,8 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   name: tenantflow-backend-namespaces
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -79,6 +97,57 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
   name: tenantflow-backend-namespaces
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: tenantflow-backend-namespaces
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantflow-backend-workloads
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: is-tenantflow-backend
+      expression: "request.userInfo.username == 'system:serviceaccount:multi-tenant-platform:platform-backend-sa'"
+  variables:
+    - name: pod
+      expression: "object.spec.template.spec"
+    - name: containers
+      expression: "variables.pod.containers + (has(variables.pod.initContainers) ? variables.pod.initContainers : [])"
+  validations:
+    - expression: >-
+        (!has(variables.pod.hostNetwork) || !variables.pod.hostNetwork) &&
+        (!has(variables.pod.hostPID) || !variables.pod.hostPID) &&
+        (!has(variables.pod.hostIPC) || !variables.pod.hostIPC)
+      message: "Deployments created by the TenantFlow backend may not use the host network, PID or IPC namespace"
+    - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, !has(v.hostPath))"
+      message: "Deployments created by the TenantFlow backend may not mount hostPath volumes"
+    - expression: >-
+        variables.containers.all(c, !has(c.securityContext) ||
+        ((!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+        (!has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add) ||
+        c.securityContext.capabilities.add.all(cap, cap == 'NET_BIND_SERVICE'))))
+      message: "Deployments created by the TenantFlow backend may not run privileged containers or add capabilities other than NET_BIND_SERVICE"
+    - expression: "variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
+      message: "Deployments created by the TenantFlow backend may not use host ports"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantflow-backend-workloads
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: tenantflow-backend-workloads
   validationActions: ["Deny"]
