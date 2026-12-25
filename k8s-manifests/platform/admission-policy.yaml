@@ -15,7 +15,10 @@
 #     host: no host network/PID/IPC, no hostPath volumes, no privileged
 #     containers, no added capabilities except NET_BIND_SERVICE. Deployments
 #     are the only way it can start pods: tenantflow-tenant-admin does not
-#     grant create on Pods or ReplicaSets.
+#     grant create on Pods or ReplicaSets. They must run as the namespace's
+#     default service account, and the backend may not create
+#     service-account-token Secrets, so it cannot borrow another identity
+#     (the neon namespace holds the database operator's accounts).
 # All policies apply to that one service account and nobody else. They carry
 # sync-wave -1 so Argo CD applies them before the RBAC they guard.
 apiVersion: admissionregistration.k8s.io/v1
@@ -141,6 +144,10 @@ spec:
       message: "Deployments created by the TenantFlow backend may not run privileged containers or add capabilities other than NET_BIND_SERVICE"
     - expression: "variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
       message: "Deployments created by the TenantFlow backend may not use host ports"
+    - expression: >-
+        (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName in ['', 'default']) &&
+        (!has(variables.pod.serviceAccount) || variables.pod.serviceAccount in ['', 'default'])
+      message: "Deployments created by the TenantFlow backend must run as the namespace's default service account"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -150,4 +157,35 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: tenantflow-backend-workloads
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantflow-backend-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+  matchConditions:
+    - name: is-tenantflow-backend
+      expression: "request.userInfo.username == 'system:serviceaccount:multi-tenant-platform:platform-backend-sa'"
+  validations:
+    - expression: "!has(object.type) || object.type != 'kubernetes.io/service-account-token'"
+      message: "the TenantFlow backend may not create service-account-token Secrets"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantflow-backend-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: tenantflow-backend-secrets
   validationActions: ["Deny"]
