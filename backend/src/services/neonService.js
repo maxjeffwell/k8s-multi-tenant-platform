@@ -241,16 +241,24 @@ class NeonService {
       throw new Error(`refusing to delete the template timeline ${timelineId}`);
     }
 
-    // Best-effort delete of the timeline. Pageserver tenant deletion is a
-    // separate, harder operation we leave alone here (keeps the data
-    // recoverable if the wrong tenant name was passed in).
+    // Delete the timeline. Pageserver tenant deletion is a separate, harder
+    // operation we leave alone here.
+    //
+    // Fails closed (2026-12-25): if the pageserver refuses or is unreachable,
+    // this throws and the mapping STAYS, so the caller can stop and the delete
+    // can be retried. Dropping the mapping anyway would orphan the tenant's
+    // data on the pageserver. A timeline that is already gone (404) counts as
+    // deleted.
     try {
       await this.pageserverRequest(
         'DELETE',
         `/v1/tenant/${tenantId}/timeline/${timelineId}`,
       );
     } catch (err) {
-      log.warn({ err: err.message, tenantId, timelineId }, 'timeline delete failed; continuing');
+      if (!/→ 404:/.test(err.message || '')) {
+        throw new Error(`could not delete Neon timeline ${timelineId} of tenant ${tenantName}: ${err.message}`);
+      }
+      log.info({ tenantId, timelineId }, 'timeline already gone on the pageserver');
     }
 
     await this._updateTenantMap((data) => {

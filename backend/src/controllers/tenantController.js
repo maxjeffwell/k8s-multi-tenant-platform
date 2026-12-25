@@ -151,6 +151,14 @@ class TenantController {
       // leftover before provisioning. Fatal if it cannot be cleared.
       await k8sService.dropTenantMongoData(tenantName);
 
+      // Same rule for Neon: a compute or branch left behind by an earlier
+      // tenant of this name is removed before provisioning, so the new tenant
+      // always starts from a fresh branch of the template. Fatal on failure.
+      if (neonService.isConfigured()) {
+        await k8sService.tearDownNeonCompute({ computeName: `compute-${tenantName}` });
+        await neonService.deleteTenantBranch(tenantName);
+      }
+
       response.tenant = {
         name: namespace.metadata.name,
         createdAt: namespace.metadata.creationTimestamp
@@ -666,25 +674,26 @@ class TenantController {
         // Continue with namespace deletion even if ingress deletion fails
       }
 
-      // Tear down Neon branch if configured (for postgres-neon tenants):
+      // Tear down the tenant's Neon branch:
       // (1) delete the compute pod resources, (2) delete the timeline + mapping.
-      // Order matters — compute_ctl will fail if the timeline is gone first,
-      // and deleting the timeline frees pageserver storage.
+      // Order matters: compute_ctl fails if the timeline is gone first, and
+      // deleting the timeline frees pageserver storage.
+      // Fails closed, like the MongoDB cleanup above: if either step fails the
+      // deletion stops here with the namespace intact, so it can be retried.
+      // Carrying on would leave the branch behind for the next tenant of the
+      // same name.
       if (neonService.isConfigured()) {
         try {
           await k8sService.tearDownNeonCompute({ computeName: `compute-${tenantName}` });
           log.info({ tenantName }, 'Tore down Neon compute pod');
-        } catch (computeError) {
-          log.warn({ err: computeError, tenantName }, 'Failed to tear down Neon compute (continuing)');
-        }
-        try {
-          const deleted = await neonService.deleteTenantBranch(tenantName);
-          if (deleted) {
+          if (await neonService.deleteTenantBranch(tenantName)) {
             log.info({ tenantName }, 'Deleted Neon branch for tenant');
           }
         } catch (neonError) {
-          log.warn({ err: neonError, tenantName }, 'Failed to delete Neon branch');
-          // Continue with namespace deletion even if Neon branch deletion fails
+          log.error({ err: neonError, tenantName }, 'Failed to remove the tenant Neon branch; tenant not deleted');
+          return res.status(500).json({
+            error: 'Could not remove the tenant database branch; the tenant was not deleted. Try again.'
+          });
         }
       }
 
