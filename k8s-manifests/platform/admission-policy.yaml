@@ -19,6 +19,12 @@
 #     default service account, and the backend may not create
 #     service-account-token Secrets, so it cannot borrow another identity
 #     (the neon namespace holds the database operator's accounts).
+#   - in the neon namespace, which also holds the database operator's own
+#     scripts, settings and credentials, it may create, change or delete only
+#     its per-tenant compute objects (names starting `compute-`) and the
+#     tenant-to-branch map. It can still READ Secrets there: RBAC cannot
+#     filter reads by name pattern. Closing that needs the tenant computes in
+#     a namespace of their own.
 # All policies apply to that one service account and nobody else. They carry
 # sync-wave -1 so Argo CD applies them before the RBAC they guard.
 apiVersion: admissionregistration.k8s.io/v1
@@ -188,4 +194,47 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: tenantflow-backend-secrets
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantflow-backend-neon-objects
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: neon
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["configmaps", "secrets", "services"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: is-tenantflow-backend
+      expression: "request.userInfo.username == 'system:serviceaccount:multi-tenant-platform:platform-backend-sa'"
+  variables:
+    - name: name
+      expression: "request.operation == 'DELETE' ? oldObject.metadata.name : object.metadata.name"
+  validations:
+    - expression: >-
+        variables.name.matches('^compute-[a-z0-9]([-a-z0-9]*[a-z0-9])?$') ||
+        (request.resource.resource == 'configmaps' && variables.name == 'tenantflow-neon-tenant-map')
+      message: "in the neon namespace the TenantFlow backend may write only its tenant compute objects (compute-*) and the tenant map"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantflow-backend-neon-objects
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: tenantflow-backend-neon-objects
   validationActions: ["Deny"]
