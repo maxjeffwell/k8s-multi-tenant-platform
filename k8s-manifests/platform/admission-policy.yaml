@@ -1,0 +1,84 @@
+# Admission rules for the TenantFlow backend's service account (2026-12-25).
+#
+# RBAC decides WHAT the backend may do; it cannot say WHERE for objects that
+# do not exist yet. The backend must be able to create RoleBindings and delete
+# namespaces, because every tenant is a namespace it creates and then works
+# in. These two policies pin that to its own tenants:
+#   - it may create or delete RoleBindings only in namespaces labelled
+#     app.kubernetes.io/managed-by=multi-tenant-platform, and only to the
+#     tenantflow-tenant-admin ClusterRole
+#   - every namespace it creates must carry that label, and it may delete
+#     only namespaces that carry it
+# The backend has no update/patch right on namespaces, so it cannot add the
+# label to a namespace it did not create.
+# Both policies apply to that one service account and nobody else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantflow-backend-rolebindings
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: is-tenantflow-backend
+      expression: "request.userInfo.username == 'system:serviceaccount:multi-tenant-platform:platform-backend-sa'"
+  validations:
+    - expression: >-
+        has(namespaceObject.metadata.labels) &&
+        'app.kubernetes.io/managed-by' in namespaceObject.metadata.labels &&
+        namespaceObject.metadata.labels['app.kubernetes.io/managed-by'] == 'multi-tenant-platform'
+      message: "the TenantFlow backend may manage RoleBindings only in tenant namespaces (label app.kubernetes.io/managed-by=multi-tenant-platform)"
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'tenantflow-tenant-admin')
+      message: "the TenantFlow backend may bind only the tenantflow-tenant-admin ClusterRole"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantflow-backend-rolebindings
+spec:
+  policyName: tenantflow-backend-rolebindings
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantflow-backend-namespaces
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["namespaces"]
+  matchConditions:
+    - name: is-tenantflow-backend
+      expression: "request.userInfo.username == 'system:serviceaccount:multi-tenant-platform:platform-backend-sa'"
+  validations:
+    - expression: >-
+        request.operation != 'CREATE' ||
+        (has(object.metadata.labels) &&
+        'app.kubernetes.io/managed-by' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'multi-tenant-platform')
+      message: "namespaces created by the TenantFlow backend must carry app.kubernetes.io/managed-by=multi-tenant-platform"
+    - expression: >-
+        request.operation == 'CREATE' ||
+        (has(oldObject.metadata.labels) &&
+        'app.kubernetes.io/managed-by' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'multi-tenant-platform')
+      message: "the TenantFlow backend may change or delete only namespaces it created (label app.kubernetes.io/managed-by=multi-tenant-platform)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantflow-backend-namespaces
+spec:
+  policyName: tenantflow-backend-namespaces
+  validationActions: ["Deny"]
