@@ -20,6 +20,10 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+      - name: scratch-0
+        emptyDir:
+          sizeLimit: 64Mi
       # 2026-10-07: soft spread of the 2 replicas across nodes (ScheduleAnyway:
       # prefers different hostnames, never blocks scheduling, pins nothing).
       topologySpreadConstraints:
@@ -34,6 +38,12 @@ spec:
       - name: backend
         securityContext:
           allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1001
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - name: scratch-0
+          mountPath: /tmp
         image: maxjeffwell/tenantflow-backend:20261215-202946-ebf1683
         imagePullPolicy: Always
         ports:
