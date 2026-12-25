@@ -144,13 +144,6 @@ const MONGODB_SECRET_PREFIX = {
   'mongodb-intervalai': 'MONGODB_INTERVALAI'
 };
 
-// tenant app type (namespace label tenant-app-type) -> MongoDB database key
-const MONGODB_KEY_BY_APP_TYPE = {
-  'educationelly': 'mongodb-educationelly',
-  'educationelly-graphql': 'mongodb-educationelly-graphql',
-  'intervalai': 'mongodb-intervalai'
-};
-
 function tenantDatabaseName(namespace) {
   return `tenant_${namespace.replace(/-/g, '_')}`;
 }
@@ -1028,36 +1021,22 @@ class K8sService {
   }
 
   /**
-   * Drop a tenant's MongoDB user and database on every MongoDB cluster it may
-   * have been given one on. Returns false when there was nothing to drop.
+   * Drop a tenant's MongoDB user and database on EVERY MongoDB cluster the
+   * platform provisions on. Dropping is safe when nothing exists, and trying
+   * all clusters means the result never depends on a label or record staying
+   * in step with what was actually provisioned (a tenant can be deployed with
+   * a database key that differs from its app type).
    *
-   * Which cluster(s): the database key recorded on the tenant's database
-   * Secret when it was provisioned (label tenantflow/database-key), plus the
-   * one implied by the namespace's app type. Both are read from the
-   * namespace, so call this BEFORE the namespace is deleted. Throws if a drop
-   * fails: the caller must not go on to delete the namespace, or the data
-   * would be orphaned and handed to the next tenant with the same name.
+   * Throws if any drop fails: the caller must then neither delete the
+   * namespace nor provision into it, or tenant data would be orphaned and
+   * handed to the next tenant with the same name.
    */
   async dropTenantMongoData(tenantName) {
     const validatedName = validateResourceName(tenantName, 'namespace');
-    const databaseKeys = new Set();
-    try {
-      const ns = extractBody(await this.coreApi.readNamespace({ name: validatedName }));
-      const byAppType = MONGODB_KEY_BY_APP_TYPE[ns?.metadata?.labels?.['tenant-app-type']];
-      if (byAppType) databaseKeys.add(byAppType);
-    } catch (error) {
-      if (isNotFoundError(error)) return false;
-      throw error;
-    }
-    const dbSecret = await this.getSecret(validatedName, `${validatedName}-db-secret`);
-    const recorded = dbSecret?.metadata?.labels?.['tenantflow/database-key'];
-    if (recorded && MONGODB_SECRET_PREFIX[recorded]) databaseKeys.add(recorded);
-    if (databaseKeys.size === 0) return false;
-
     const shared = await this.getSecret('default', 'production-db-credentials');
     const dbName = tenantDatabaseName(validatedName);
-    for (const databaseKey of databaseKeys) {
-      const encoded = shared?.data?.[`${MONGODB_SECRET_PREFIX[databaseKey]}_CONNECTION_STRING`];
+    for (const [databaseKey, prefix] of Object.entries(MONGODB_SECRET_PREFIX)) {
+      const encoded = shared?.data?.[`${prefix}_CONNECTION_STRING`];
       if (!encoded) {
         throw new Error(`No admin connection string for ${databaseKey} in the shared credentials Secret`);
       }

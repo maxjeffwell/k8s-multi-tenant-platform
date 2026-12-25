@@ -648,9 +648,8 @@ class TenantController {
       // If this fails the deletion stops here, with the namespace intact, so it
       // can be retried: deleting the namespace anyway would orphan the data.
       try {
-        if (await k8sService.dropTenantMongoData(tenantName)) {
-          log.info({ tenantName }, 'Dropped tenant MongoDB user and database');
-        }
+        await k8sService.dropTenantMongoData(tenantName);
+        log.info({ tenantName }, 'Tenant MongoDB user and database removed on all clusters');
       } catch (mongoError) {
         log.error({ err: mongoError, tenantName }, 'Failed to drop tenant MongoDB user/database; tenant not deleted');
         return res.status(500).json({
