@@ -138,7 +138,18 @@ class TenantController {
 
       // ========== STEP 2: Create namespace ==========
       const namespace = await k8sService.createNamespace(tenantName, resourceQuota, appType);
+      if (!namespace.tenantflowCreated) {
+        // The name is taken (or a deleted tenant is still terminating). Nothing
+        // was created by this request, so there is nothing to roll back, and
+        // the existing tenant must not be touched.
+        return res.status(409).json({ error: `Tenant ${tenantName} already exists` });
+      }
       namespaceCreated = true;
+
+      // A tenant deleted while MongoDB was unreachable could have left its
+      // database behind. A new tenant must never inherit it: clear any
+      // leftover before provisioning. Fatal if it cannot be cleared.
+      await k8sService.dropTenantMongoData(tenantName);
 
       response.tenant = {
         name: namespace.metadata.name,
@@ -634,12 +645,17 @@ class TenantController {
 
       // MongoDB-backed tenants: drop the tenant's database user and database.
       // Needs the namespace label, so it runs before the namespace is deleted.
+      // If this fails the deletion stops here, with the namespace intact, so it
+      // can be retried: deleting the namespace anyway would orphan the data.
       try {
         if (await k8sService.dropTenantMongoData(tenantName)) {
           log.info({ tenantName }, 'Dropped tenant MongoDB user and database');
         }
       } catch (mongoError) {
-        log.warn({ err: mongoError, tenantName }, 'Failed to drop tenant MongoDB user/database (continuing)');
+        log.error({ err: mongoError, tenantName }, 'Failed to drop tenant MongoDB user/database; tenant not deleted');
+        return res.status(500).json({
+          error: 'Could not remove the tenant database; the tenant was not deleted. Try again.'
+        });
       }
 
       // Delete ingresses for the tenant

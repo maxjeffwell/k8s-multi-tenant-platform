@@ -253,9 +253,13 @@ class K8sService {
 
       // Try to create namespace directly
       let namespace;
+      // Did THIS call create the namespace? Callers must not treat an existing
+      // tenant as theirs (createTenant answers 409 and never rolls it back).
+      let created = false;
       try {
         const response = await this.coreApi.createNamespace({ body: namespaceManifest });
         namespace = extractBody(response);
+        created = true;
       } catch (error) {
         if (isAlreadyExistsError(error)) {
           const response = await this.coreApi.readNamespace({ name: validatedName });
@@ -263,6 +267,13 @@ class K8sService {
         } else {
           throw error;
         }
+      }
+
+      if (!created) {
+        // An existing namespace is returned untouched (no rights, quota or
+        // anything else changed on somebody else's tenant).
+        namespace.tenantflowCreated = false;
+        return namespace;
       }
 
       // Working rights inside the new namespace (see ensureTenantAccess). Before
@@ -290,6 +301,7 @@ class K8sService {
         retries++;
       }
 
+      namespace.tenantflowCreated = created;
       return namespace;
     } catch (error) {
       throw new Error(`Failed to create namespace: ${error.message}`);
@@ -1016,32 +1028,43 @@ class K8sService {
   }
 
   /**
-   * Drop a tenant's MongoDB user and database, if its app type has one.
-   * The app type comes from the namespace label, so call this BEFORE the
-   * namespace is deleted. Returns false when there was nothing to drop.
+   * Drop a tenant's MongoDB user and database on every MongoDB cluster it may
+   * have been given one on. Returns false when there was nothing to drop.
+   *
+   * Which cluster(s): the database key recorded on the tenant's database
+   * Secret when it was provisioned (label tenantflow/database-key), plus the
+   * one implied by the namespace's app type. Both are read from the
+   * namespace, so call this BEFORE the namespace is deleted. Throws if a drop
+   * fails: the caller must not go on to delete the namespace, or the data
+   * would be orphaned and handed to the next tenant with the same name.
    */
   async dropTenantMongoData(tenantName) {
     const validatedName = validateResourceName(tenantName, 'namespace');
-    let appType = null;
+    const databaseKeys = new Set();
     try {
       const ns = extractBody(await this.coreApi.readNamespace({ name: validatedName }));
-      appType = ns?.metadata?.labels?.['tenant-app-type'] || null;
+      const byAppType = MONGODB_KEY_BY_APP_TYPE[ns?.metadata?.labels?.['tenant-app-type']];
+      if (byAppType) databaseKeys.add(byAppType);
     } catch (error) {
       if (isNotFoundError(error)) return false;
       throw error;
     }
-    const databaseKey = MONGODB_KEY_BY_APP_TYPE[appType];
-    if (!databaseKey) return false;
+    const dbSecret = await this.getSecret(validatedName, `${validatedName}-db-secret`);
+    const recorded = dbSecret?.metadata?.labels?.['tenantflow/database-key'];
+    if (recorded && MONGODB_SECRET_PREFIX[recorded]) databaseKeys.add(recorded);
+    if (databaseKeys.size === 0) return false;
 
-    const secret = await this.getSecret('default', 'production-db-credentials');
-    const encoded = secret?.data?.[`${MONGODB_SECRET_PREFIX[databaseKey]}_CONNECTION_STRING`];
-    if (!encoded) {
-      throw new Error(`No admin connection string for ${databaseKey} in the shared credentials Secret`);
-    }
+    const shared = await this.getSecret('default', 'production-db-credentials');
     const dbName = tenantDatabaseName(validatedName);
-    const adminConnectionString = Buffer.from(encoded, 'base64').toString('utf-8')
-      .replace(/\/([^/?]+)(\?|$)/, `/${dbName}$2`);
-    await mongoTenantService.dropTenant(adminConnectionString, dbName);
+    for (const databaseKey of databaseKeys) {
+      const encoded = shared?.data?.[`${MONGODB_SECRET_PREFIX[databaseKey]}_CONNECTION_STRING`];
+      if (!encoded) {
+        throw new Error(`No admin connection string for ${databaseKey} in the shared credentials Secret`);
+      }
+      const adminConnectionString = Buffer.from(encoded, 'base64').toString('utf-8')
+        .replace(/\/([^/?]+)(\?|$)/, `/${dbName}$2`);
+      await mongoTenantService.dropTenant(adminConnectionString, dbName);
+    }
     return true;
   }
 
@@ -1089,7 +1112,8 @@ class K8sService {
           credentials.username,
           credentials.password,
           credentials.databaseName,
-          credentials.extraData
+          credentials.extraData,
+          databaseKey
         );
       } else if (!secretName) {
         // Default fallback
@@ -1652,7 +1676,7 @@ class K8sService {
   }
 
   // Create a Kubernetes Secret for database credentials
-  async createDatabaseSecret(namespace, secretName, connectionString, username, password, databaseName, extraData = {}) {
+  async createDatabaseSecret(namespace, secretName, connectionString, username, password, databaseName, extraData = {}, databaseKey = null) {
     const validatedNamespace = validateResourceName(namespace, 'namespace');
     const validatedSecretName = validateResourceName(secretName, 'secret');
 
@@ -1718,7 +1742,10 @@ class K8sService {
           'app.kubernetes.io/managed-by': 'multi-tenant-platform',
           'app.kubernetes.io/component': 'database',
           'tenant': validatedNamespace,
-          'portfolio': 'true'
+          'portfolio': 'true',
+          // Which shared database this tenant was provisioned on; teardown
+          // (dropTenantMongoData) reads it back.
+          ...(databaseKey ? { 'tenantflow/database-key': databaseKey } : {})
         }
       },
       type: 'Opaque',
