@@ -17,6 +17,10 @@ spec:
         app: platform-frontend
         component: ui
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # Static frontend runs on the edge node next to Traefik
       nodeSelector:
         role: edge
@@ -27,6 +31,8 @@ spec:
         effect: PreferNoSchedule
       containers:
       - name: frontend
+        securityContext:
+          allowPrivilegeEscalation: false
         image: maxjeffwell/tenantflow-frontend:20261215-202946-ebf1683
         imagePullPolicy: Always
         ports:
