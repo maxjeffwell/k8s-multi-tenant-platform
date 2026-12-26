@@ -4,7 +4,7 @@
 
 GRAFANA_URL="https://grafana.el-jefe.me"
 GRAFANA_USER="admin"
-GRAFANA_PASSWORD="oucuvo7xsIQh6WJQ1T5gJvtAJZOKi6MtwRXG8fTR"
+GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-$(kubectl get secret -n monitoring prometheus-grafana -o jsonpath='{.data.admin-password}' | base64 -d)}"   # read from the cluster; never hard-code
 DASHBOARD_FILE="dashboards/multi-tenant-overview.json"
 
 echo "Importing Multi-Tenant Platform dashboard to Grafana..."

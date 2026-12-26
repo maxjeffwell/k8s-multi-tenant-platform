@@ -8,7 +8,7 @@ Your Kubernetes cluster already has Grafana and Prometheus installed in the `mon
 
 **Login Credentials:**
 - Username: `admin`
-- Password: `oucuvo7xsIQh6WJQ1T5gJvtAJZOKi6MtwRXG8fTR`
+- Password: read it from the Secret `monitoring/prometheus-grafana` (key `admin-password`)
 
 ## Quick Start
 
@@ -41,7 +41,7 @@ kubectl cp monitoring/dashboards/multi-tenant-overview.json monitoring/$GRAFANA_
 kubectl exec -n monitoring $GRAFANA_POD -- curl -X POST \
   -H "Content-Type: application/json" \
   -d @/tmp/dashboard.json \
-  http://admin:hmUFxoqh4QlU1uyoXj4MBRwYNRuEswutCkr1Y6sc@localhost:3000/api/dashboards/db
+  http://admin:$GRAFANA_PASSWORD@localhost:3000/api/dashboards/db
 ```
 
 ## Dashboard Features

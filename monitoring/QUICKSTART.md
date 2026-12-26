@@ -15,7 +15,7 @@ Your Kubernetes cluster has a complete monitoring stack pre-installed:
 ### Grafana Dashboard
 **URL:** http://<NODE_IP>:30300
 **Username:** `admin`
-**Password:** `hmUFxoqh4QlU1uyoXj4MBRwYNRuEswutCkr1Y6sc`
+**Password:** see "Get Grafana Admin Password" below (stored in the Secret `monitoring/prometheus-grafana`)
 
 **Direct Dashboard Link:**
 http://<NODE_IP>:30300/d/bc27880e-cd38-407c-9ac9-124c7b6a2ca2/multi-tenant-platform-overview
@@ -33,7 +33,7 @@ Open your browser and go to: http://<NODE_IP>:30300
 
 Log in with:
 - Username: `admin`
-- Password: `hmUFxoqh4QlU1uyoXj4MBRwYNRuEswutCkr1Y6sc`
+- Password: see "Get Grafana Admin Password" below
 
 ### 2. View the Multi-Tenant Platform Dashboard
 
